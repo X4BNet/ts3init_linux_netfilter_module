@@ -18,3 +18,19 @@
       args:
         executable: /bin/bash
         chdir: "{{ module_dir }}"
+
+    - name: Stage cookie and puzzle packet fixture
+      copy:
+        src: /module-src/scripts/qemu/functional.py
+        dest: /tmp/ts3init-functional.py
+    - name: Verify cookie exchanges and reset and rewrite handling
+      command: python3 /tmp/ts3init-functional.py
+    - name: Exercise truncated and nonlinear production header parsing
+      shell: |
+        set -euo pipefail
+        directory=/tmp/xt-ts3init-local-build/scripts/qemu/parser-ci
+        make -C "/lib/modules/$(uname -r)/build" M="$directory" modules
+        trap 'rmmod ts3init_parser_ci 2>/dev/null || true' EXIT
+        insmod "$directory/ts3init_parser_ci.ko"
+      args:
+        executable: /bin/bash

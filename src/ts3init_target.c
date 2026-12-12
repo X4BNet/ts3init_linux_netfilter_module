@@ -460,7 +460,7 @@ ts3init_get_cookie_ipv4_tg(struct sk_buff *skb, const struct xt_action_param *pa
         return NF_DROP;
 
     new_len = par->thoff + sizeof(*udp) + sizeof(payload_buf);
-    if (!skb_ensure_writable(skb, new_len))
+    if (skb_ensure_writable(skb, min_t(unsigned int, new_len, skb->len)))
         return NF_DROP;
     if (likely(new_len < skb->len))
     {
@@ -472,9 +472,12 @@ ts3init_get_cookie_ipv4_tg(struct sk_buff *skb, const struct xt_action_param *pa
             return NF_STOLEN;
     }
 
-    payload = skb_header_pointer(skb, par->thoff + sizeof(*udp), sizeof(payload_buf), payload_buf);
+    /* Both helpers may move the head; use the writable linear data now. */
+    udp = (void *)(skb->data + par->thoff);
+    payload = (u8 *)(udp + 1);
     ts3init_fill_get_cookie_payload(payload);
 
+    ip = ip_hdr(skb);
     udp->len = htons(sizeof(*udp) + sizeof(payload_buf));
     udp->check = 0;
     udp->check = csum_tcpudp_magic(ip->saddr, ip->daddr,
@@ -507,27 +510,30 @@ ts3init_get_cookie_ipv6_tg(struct sk_buff *skb, const struct xt_action_param *pa
         return NF_DROP;
 
     new_len = par->thoff + sizeof(*udp) + sizeof(payload_buf);
-    if (!skb_ensure_writable(skb, new_len))
+    if (skb_ensure_writable(skb, min_t(unsigned int, new_len, skb->len)))
         return NF_DROP;
     if (likely(new_len < skb->len))
     {
         skb_trim(skb, new_len);
     }
-    else if(unlikely(skb->len > new_len))
+    else if(unlikely(new_len > skb->len))
     {
         if (skb_put_padto(skb, new_len))
             return NF_STOLEN;
     }
 
-    payload = skb_header_pointer(skb, par->thoff + sizeof(*udp), sizeof(payload_buf), payload_buf);
+    /* Both helpers may move the head; use the writable linear data now. */
+    udp = (void *)(skb->data + par->thoff);
+    payload = (u8 *)(udp + 1);
     ts3init_fill_get_cookie_payload(payload);
 
+    ip = ipv6_hdr(skb);
     udp->len = htons(sizeof(*udp) + sizeof(payload_buf));
     udp->check = 0;
     udp->check = csum_ipv6_magic(&ip->saddr, &ip->daddr,
                                  sizeof(*udp) + sizeof(payload_buf), IPPROTO_UDP, 
                                  csum_partial(udp, sizeof(*udp) + sizeof(payload_buf), 0));
-    ip->payload_len = htons( new_len );
+    ip->payload_len = htons(new_len - sizeof(*ip));
 
     //if (skb->len > dst_mtu(skb_dst(skb)))
     //    return NF_DROP;

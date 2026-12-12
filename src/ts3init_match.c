@@ -46,7 +46,11 @@ struct ts3_init_checked_server_header_data
     struct ts3_init_server_header* ts3_header, ts3_header_buf;
 };
 
-static const int ts3init_payload_sizes[] = { 16, 20, 20, 244, -1, 1 };
+enum
+{
+    TS3INIT_GET_COOKIE_PAYLOAD_LENGTH = 16,
+    TS3INIT_GET_PUZZLE_PAYLOAD_LENGTH = 20
+};
 
 /* 
  * Check that skb contains a valid TS3INIT client header.
@@ -60,6 +64,9 @@ static bool check_client_header(const struct sk_buff *skb, const struct xt_actio
     struct ts3_init_client_header* ts3_header;
 
     udp = skb_header_pointer(skb, par->thoff, sizeof(*udp), &header_data->udp_buf);
+    if (!udp || be16_to_cpu(udp->len) < sizeof(*udp) ||
+        par->thoff > skb->len || be16_to_cpu(udp->len) > skb->len - par->thoff)
+        return false;
     data_len = be16_to_cpu(udp->len) - sizeof(*udp);
 
     if (data_len < TS3INIT_HEADER_CLIENT_LENGTH)
@@ -84,7 +91,7 @@ static bool check_client_header(const struct sk_buff *skb, const struct xt_actio
         __u8* v = ts3_header->client_version;
         __u32 packet_min_client_version =
             ((__u32)v[0]) << 24 | ((__u32)v[1]) << 16 |
-            ((__u32)v[1]) <<  8 | ((__u32)v[3]);
+            ((__u32)v[2]) <<  8 | ((__u32)v[3]);
 
         if (packet_min_client_version < min_client_version)
             return false;
@@ -106,6 +113,9 @@ static bool check_server_header(const struct sk_buff *skb, const struct xt_actio
     struct ts3_init_server_header* ts3_header;
 
     udp = skb_header_pointer(skb, par->thoff, sizeof(*udp), &header_data->udp_buf);
+    if (!udp || be16_to_cpu(udp->len) < sizeof(*udp) ||
+        par->thoff > skb->len || be16_to_cpu(udp->len) > skb->len - par->thoff)
+        return false;
     data_len = be16_to_cpu(udp->len) - sizeof(*udp);
 
     if (data_len < TS3INIT_HEADER_SERVER_LENGTH) return false;
@@ -198,7 +208,7 @@ ts3init_get_cookie_mt(const struct sk_buff *skb, struct xt_action_param *par)
 
     if (info->specific_options & CHK_GET_COOKIE_CHECK_TIMESTAMP)
     {
-        __u8 *payload, payload_buf[ts3init_payload_sizes[COMMAND_GET_COOKIE]];
+        __u8 *payload, payload_buf[TS3INIT_GET_COOKIE_PAYLOAD_LENGTH];
         time_t current_unix_time, packet_unix_time;
 
         payload = get_payload(skb, par, &header_data, payload_buf, sizeof(payload_buf));
@@ -264,7 +274,7 @@ static bool ts3init_get_puzzle_mt(const struct sk_buff *skb, struct xt_action_pa
 
     if (info->specific_options & CHK_GET_PUZZLE_CHECK_COOKIE)
     {
-        __u8 *payload, payload_buf[ts3init_payload_sizes[COMMAND_GET_PUZZLE]];
+        __u8 *payload, payload_buf[TS3INIT_GET_PUZZLE_PAYLOAD_LENGTH];
         __u64 cookie_seed[2];
         __u64 cookie, packet_cookie;
 
